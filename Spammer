@@ -1,0 +1,100 @@
+local Players           = game:GetService("Players")
+local TextChatService   = game:GetService("TextChatService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local MESSAGE      = "Platinum is here!"
+local INTERVAL     = 1  
+local JITTER       = 0.15 
+local CHANNEL_NAME = "RBXGeneral"
+
+local player = Players.LocalPlayer
+
+local channel: TextChannel? = nil
+
+local function resolveChannel(): TextChannel?
+	if channel and channel.Parent then
+		return channel
+	end
+	local channels = TextChatService.TextChannels
+	local ch = channels:FindFirstChild(CHANNEL_NAME)
+	if ch and ch:IsA("TextChannel") then
+		channel = ch
+		return ch
+	end
+
+	for _, c in ipairs(channels:GetChildren()) do
+		if c:IsA("TextChannel") and c.Name ~= "RBXSystem" then
+			channel = c
+			return c
+		end
+	end
+	return nil
+end
+
+local function sendModern(): boolean
+	if TextChatService.ChatVersion ~= Enum.ChatVersion.TextChatService then
+		return false
+	end
+	local ch = resolveChannel()
+	if not ch then
+		return false
+	end
+	ch:SendAsync(MESSAGE)
+	return true
+end
+
+local function sendLegacy(): boolean
+	local events = ReplicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
+	local remote = events and events:FindFirstChild("SayMessageRequest")
+	if remote and remote:IsA("RemoteEvent") then
+		remote:FireServer(MESSAGE, "All")
+		return true
+	end
+	return false
+end
+
+local function sendSpeaker(): boolean
+	local chat   = game:FindFirstChild("Chat")
+	local runner = chat and chat:FindFirstChild("ChatServiceRunner")
+	local mod    = runner and runner:FindFirstChild("ChatService")
+	if not (mod and mod:IsA("ModuleScript")) then
+		return false
+	end
+	local ok, ChatService = pcall(require, mod)
+	if not ok then
+		return false
+	end
+	local speaker = ChatService:GetSpeaker(player.Name)
+	if speaker then
+		speaker:SayMessage(MESSAGE, CHANNEL_NAME)
+		return true
+	end
+	return false
+end
+
+local function sendOnce()
+	if sendModern() then return end
+	if sendLegacy() then return end
+	sendSpeaker()
+end
+
+local running = true
+local sent    = 0
+
+_G.ChatSpamStop = function()
+	running = false
+	print(("[ChatSpam] stopped after %d sends"):format(sent))
+end
+
+task.spawn(function()
+	print(("[ChatSpam] firing %q every %.2fs"):format(MESSAGE, INTERVAL))
+	while running do
+		local ok, err = pcall(sendOnce)
+		if ok then
+			sent += 1
+		else
+			warn("[ChatSpam] send failed:", err)
+		end
+		task.wait(INTERVAL + (JITTER > 0 and math.random() * JITTER or 0))
+	end
+end)
